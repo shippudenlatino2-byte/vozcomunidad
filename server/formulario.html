@@ -58,6 +58,7 @@
     .pestanas button { background: var(--high); color: var(--texto); }
     .pestanas button.activa { background: var(--primary); color: white; }
     .entrar { background: white; color: var(--primary); border: 1px solid var(--linea); }
+    a.entrar { display: inline-flex; align-items: center; text-decoration: none; }
     .tope { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
     .banner {
       position: relative;
@@ -251,6 +252,7 @@
     }
     .dialogo h2 { margin: 0 0 8px; font-size: 20px; }
     .dialogo p { margin: 0 0 12px; color: var(--suave); }
+    .dialogo input { margin-bottom: 10px; }
     @media (min-width: 700px) {
       .capa { align-items: center; }
       .dialogo { border-radius: 20px; }
@@ -375,8 +377,9 @@
   <div id="capa" class="capa" hidden>
     <form id="acceso" class="dialogo">
       <h2>Entrar al panel</h2>
-      <p>La revisión, la configuración y la eliminación piden esta clave. El formulario queda abierto para quien visite la página.</p>
-      <input id="clave" type="password" autocomplete="current-password" placeholder="Clave de administración" required>
+      <p>Entra con el usuario y la contraseña creados en el panel. Para configurar, deja el usuario vacío y escribe la clave de administración.</p>
+      <input id="usuario" type="text" autocomplete="username" placeholder="Usuario" maxlength="40">
+      <input id="clave" type="password" autocomplete="current-password" placeholder="Contraseña" required>
       <button class="enviar" type="submit">Entrar</button>
       <button id="cerrar-entrar" class="limpiar" type="button" style="width:100%;margin-top:8px">Volver al formulario</button>
       <p id="error-clave" class="aviso"></p>
@@ -800,7 +803,10 @@
       const respuesta = await fetch("/api/sesion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clave: document.querySelector("#clave").value }),
+        body: JSON.stringify({
+          usuario: document.querySelector("#usuario").value,
+          clave: document.querySelector("#clave").value,
+        }),
       });
       if (!respuesta.ok) {
         const datos = await respuesta.json().catch(() => ({}));

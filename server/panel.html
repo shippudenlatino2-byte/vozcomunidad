@@ -109,8 +109,13 @@
     .form-concejal, .form-lider { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
     .form-concejal label, .form-lider label { display: grid; gap: 6px; color: var(--suave); font-size: 13px; }
     .form-concejal button, .form-lider button { align-self: end; }
-    .form-lider button { grid-column: 1 / -1; }
+    .form-concejal .ancho, .form-lider .ancho { grid-column: 1 / -1; }
     .form-lider select, .form-lider input, .form-concejal input { width: 100%; }
+    .acciones-clave { display: flex; gap: 8px; flex-wrap: wrap; }
+    .clave-visible, .clave-nueva { margin: 0; padding: 10px 12px; border-radius: 8px; background: #eef6ff; color: var(--texto); font-family: Consolas, monospace; word-break: break-all; }
+    .clave-nueva { margin-top: 8px; padding: 8px 10px; }
+    td.acceso button, td.perfil button { padding: 8px 12px; }
+    td.perfil { white-space: nowrap; }
     table.lista-concejales, table.lista-lideres { width: 100%; border-collapse: collapse; }
     table.lista-concejales th, table.lista-concejales td,
     table.lista-lideres th, table.lista-lideres td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--linea); vertical-align: top; }
@@ -178,7 +183,7 @@
     </div>
     <div id="vista-concejales" hidden>
       <article class="tarjeta">
-        <h2>Nuevo concejal</h2>
+        <h2 id="titulo-concejal">Nuevo concejal</h2>
         <form id="form-concejal" class="form-concejal">
           <label>Nombre
             <input name="nombre" maxlength="80" required placeholder="Nombre y apellido" autocomplete="name">
@@ -195,7 +200,18 @@
           <label>Número de tarjetón
             <input name="tarjeton" maxlength="10" required inputmode="numeric" placeholder="Número" autocomplete="off">
           </label>
-          <button type="submit">Crear concejal</button>
+          <label>Usuario
+            <input name="usuario" maxlength="40" required placeholder="nombre.usuario" autocomplete="off">
+          </label>
+          <label>Contraseña
+            <input id="clave-concejal" name="clave" type="text" maxlength="80" placeholder="Mínimo 8 caracteres" autocomplete="new-password">
+          </label>
+          <div class="acciones-clave ancho">
+            <button type="button" class="secundario generar-clave" data-clave="clave-concejal" data-visible="clave-visible-concejal">Generar clave segura</button>
+            <button type="submit">Crear concejal</button>
+            <button type="button" class="secundario cancelar-edicion" hidden>Cancelar</button>
+          </div>
+          <p id="clave-visible-concejal" class="clave-visible ancho" hidden></p>
         </form>
         <p id="estado-concejal" class="aviso"></p>
       </article>
@@ -206,7 +222,7 @@
     </div>
     <div id="vista-lideres" hidden>
       <article class="tarjeta">
-        <h2>Nuevo líder</h2>
+        <h2 id="titulo-lider">Nuevo líder</h2>
         <form id="form-lider" class="form-lider">
           <label>Nombre completo
             <input name="nombre" maxlength="120" required placeholder="Nombre y apellido" autocomplete="name">
@@ -228,7 +244,18 @@
               <option value="">Elige el candidato</option>
             </select>
           </label>
-          <button type="submit">Crear líder</button>
+          <label>Usuario
+            <input name="usuario" maxlength="40" required placeholder="nombre.usuario" autocomplete="off">
+          </label>
+          <label>Contraseña
+            <input id="clave-lider" name="clave" type="text" maxlength="80" placeholder="Mínimo 8 caracteres" autocomplete="new-password">
+          </label>
+          <div class="acciones-clave ancho">
+            <button type="button" class="secundario generar-clave" data-clave="clave-lider" data-visible="clave-visible-lider">Generar clave segura</button>
+            <button type="submit">Crear líder</button>
+            <button type="button" class="secundario cancelar-edicion" hidden>Cancelar</button>
+          </div>
+          <p id="clave-visible-lider" class="clave-visible ancho" hidden></p>
         </form>
         <p id="estado-lider" class="aviso"></p>
       </article>
@@ -249,6 +276,8 @@
     const filtroBarrio = document.querySelector("#filtro-barrio");
     const filtroTipo = document.querySelector("#filtro-tipo");
     let respuestas = [];
+    let concejalesCargados = [];
+    let lideresCargados = [];
     const seleccion = new Set();
     const botonEliminar = document.querySelector("#eliminar");
     const elegirVisibles = document.querySelector("#elegir-visibles");
@@ -525,7 +554,74 @@
       if (nombre === "lideres") cargarLideres();
     }
 
+    function claveSegura() {
+      const letras = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+      const signos = "!@#$%&*";
+      const bytes = new Uint8Array(13);
+      crypto.getRandomValues(bytes);
+      const cuerpo = Array.from(bytes.slice(0, 12), (valor) => letras[valor % letras.length]).join("");
+      return cuerpo.slice(0, 4) + signos[bytes[12] % signos.length] + cuerpo.slice(4);
+    }
+
+    function celdaUsuario(item) {
+      const usuario = item.usuario || "";
+      if (!usuario) return "<td></td><td></td>";
+      return `
+        <td>${esc(usuario)}</td>
+        <td class="acceso">
+          <button type="button" class="secundario renovar-clave" data-usuario="${esc(usuario)}">Actualizar</button>
+          <p class="clave-nueva" hidden></p>
+        </td>
+      `;
+    }
+
+    function enlazarClaves(contenedor) {
+      contenedor.querySelectorAll(".renovar-clave").forEach((boton) => {
+        boton.addEventListener("click", () => renovarClave(boton));
+      });
+    }
+
+    async function renovarClave(boton) {
+      const usuario = boton.dataset.usuario;
+      const linea = boton.parentElement.querySelector(".clave-nueva");
+      boton.disabled = true;
+      linea.hidden = true;
+      try {
+        const respuesta = await fetch("/api/usuarios/" + encodeURIComponent(usuario) + "/clave", {
+          method: "POST",
+        });
+        const cuerpo = await respuesta.json().catch(() => ({}));
+        if (respuesta.status === 401) {
+          location.href = "/?entrar=1";
+          return;
+        }
+        if (!respuesta.ok || !cuerpo.clave) throw new Error(cuerpo.error || "No se pudo actualizar la contraseña.");
+        linea.hidden = false;
+        linea.textContent = "Clave nueva: " + cuerpo.clave + ". La anterior ya no sirve.";
+      } catch (error) {
+        linea.hidden = false;
+        linea.textContent = error.message || "No se pudo actualizar la contraseña.";
+      } finally {
+        boton.disabled = false;
+      }
+    }
+
+    function anotarClave(cuerpo, visible, estado, etiqueta) {
+      if (cuerpo.clave) {
+        visible.hidden = false;
+        visible.textContent = etiqueta + " creado. Clave segura: " + cuerpo.clave;
+        estado.textContent = "Copia la clave ahora. No se vuelve a mostrar.";
+        return;
+      }
+      if (!visible.hidden) {
+        estado.textContent = etiqueta + " creado. Copia la clave que quedó arriba.";
+        return;
+      }
+      estado.textContent = etiqueta + " creado.";
+    }
+
     function pintarConcejales(lista) {
+      concejalesCargados = lista;
       const contenedor = document.querySelector("#lista-concejales");
       if (!lista.length) {
         contenedor.innerHTML = `<p class="vacio">Todavía no hay concejales. Crea el primero con el formulario.</p>`;
@@ -540,6 +636,9 @@
               <th>Teléfono</th>
               <th>Partido</th>
               <th>Tarjetón</th>
+              <th>Usuario</th>
+              <th>Contraseña</th>
+              <th>Perfil</th>
             </tr>
           </thead>
           <tbody>
@@ -550,11 +649,15 @@
                 <td>${esc(item.telefono)}</td>
                 <td>${esc(item.partido)}</td>
                 <td>${esc(item.tarjeton)}</td>
+                ${celdaUsuario(item)}
+                <td class="perfil"><button type="button" class="secundario editar-perfil" data-tipo="concejal" data-id="${esc(item.id)}">Editar</button></td>
               </tr>
             `).join("")}
           </tbody>
         </table>
       `;
+      enlazarClaves(contenedor);
+      enlazarEdicion(contenedor);
     }
 
     async function cargarConcejales() {
@@ -573,6 +676,7 @@
     }
 
     function pintarLideres(lista) {
+      lideresCargados = lista;
       const contenedor = document.querySelector("#lista-lideres");
       if (!lista.length) {
         contenedor.innerHTML = `<p class="vacio">Todavía no hay líderes. Crea el primero con el formulario.</p>`;
@@ -588,6 +692,9 @@
               <th>Correo</th>
               <th>Barrio</th>
               <th>Líder del candidato</th>
+              <th>Usuario</th>
+              <th>Contraseña</th>
+              <th>Perfil</th>
             </tr>
           </thead>
           <tbody>
@@ -599,11 +706,61 @@
                 <td>${esc(item.correo)}</td>
                 <td>${esc(item.barrio)}</td>
                 <td>${esc(item.candidato)}</td>
+                ${celdaUsuario(item)}
+                <td class="perfil"><button type="button" class="secundario editar-perfil" data-tipo="lider" data-id="${esc(item.id)}">Editar</button></td>
               </tr>
             `).join("")}
           </tbody>
         </table>
       `;
+      enlazarClaves(contenedor);
+      enlazarEdicion(contenedor);
+    }
+
+    function enlazarEdicion(contenedor) {
+      contenedor.querySelectorAll(".editar-perfil").forEach((boton) => {
+        boton.addEventListener("click", () => editarPerfil(boton.dataset.tipo, boton.dataset.id));
+      });
+    }
+
+    function cerrarEdicion(formulario, titulo, textoTitulo, textoBoton, textoClave) {
+      delete formulario.dataset.id;
+      formulario.reset();
+      formulario.elements.usuario.readOnly = false;
+      formulario.elements.clave.placeholder = textoClave;
+      formulario.querySelector("button[type=submit]").textContent = textoBoton;
+      formulario.querySelector(".cancelar-edicion").hidden = true;
+      document.querySelector(titulo).textContent = textoTitulo;
+    }
+
+    function editarPerfil(tipo, id) {
+      const concejal = tipo === "concejal";
+      const item = (concejal ? concejalesCargados : lideresCargados).find((perfil) => perfil.id === id);
+      if (!item) return;
+      const formulario = document.querySelector(concejal ? "#form-concejal" : "#form-lider");
+      const visible = document.querySelector(concejal ? "#clave-visible-concejal" : "#clave-visible-lider");
+      formulario.dataset.id = item.id;
+      formulario.elements.nombre.value = item.nombre || "";
+      formulario.elements.cedula.value = item.cedula || "";
+      formulario.elements.telefono.value = item.telefono || "";
+      formulario.elements.usuario.value = item.usuario || "";
+      formulario.elements.usuario.readOnly = true;
+      formulario.elements.clave.value = "";
+      formulario.elements.clave.placeholder = "Vacía para conservar la actual";
+      if (concejal) {
+        formulario.elements.partido.value = item.partido || "";
+        formulario.elements.tarjeton.value = item.tarjeton || "";
+        document.querySelector("#titulo-concejal").textContent = "Editar concejal";
+      } else {
+        formulario.elements.correo.value = item.correo || "";
+        formulario.elements.barrio.value = item.barrio || "";
+        formulario.elements.candidato_id.value = item.candidato_id || "";
+        document.querySelector("#titulo-lider").textContent = "Editar líder";
+      }
+      formulario.querySelector("button[type=submit]").textContent = "Guardar cambios";
+      formulario.querySelector(".cancelar-edicion").hidden = false;
+      visible.hidden = true;
+      formulario.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
     async function cargarLideres() {
@@ -635,15 +792,32 @@
     document.querySelector("#tab-encuestas").addEventListener("click", () => mostrarSeccion("encuestas"));
     document.querySelector("#tab-concejales").addEventListener("click", () => mostrarSeccion("concejales"));
     document.querySelector("#tab-lideres").addEventListener("click", () => mostrarSeccion("lideres"));
+    document.querySelectorAll(".generar-clave").forEach((boton) => {
+      const campo = document.querySelector("#" + boton.dataset.clave);
+      const visible = document.querySelector("#" + boton.dataset.visible);
+      boton.addEventListener("click", () => {
+        const clave = claveSegura();
+        campo.value = clave;
+        visible.hidden = false;
+        visible.textContent = "Clave segura: " + clave;
+      });
+      campo.addEventListener("input", (evento) => {
+        if (evento.isTrusted) visible.hidden = true;
+      });
+    });
     document.querySelector("#form-lider").addEventListener("submit", async (evento) => {
       evento.preventDefault();
       const formulario = evento.currentTarget;
       const estadoLider = document.querySelector("#estado-lider");
+      const visible = document.querySelector("#clave-visible-lider");
       const datos = Object.fromEntries(new FormData(formulario));
-      estadoLider.textContent = "Guardando líder…";
+      const editando = Boolean(formulario.dataset.id);
+      if (!editando && !String(datos.clave || "").trim()) datos.generar = true;
+      if (editando && !String(datos.clave || "").trim()) delete datos.clave;
+      estadoLider.textContent = editando ? "Guardando cambios…" : "Guardando líder…";
       try {
-        const respuesta = await fetch("/api/lideres", {
-          method: "POST",
+        const respuesta = await fetch(editando ? "/api/lideres/" + encodeURIComponent(formulario.dataset.id) : "/api/lideres", {
+          method: editando ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(datos),
         });
@@ -653,24 +827,34 @@
           return;
         }
         if (!respuesta.ok) throw new Error(cuerpo.error || "guardar");
-        formulario.reset();
-        estadoLider.textContent = "Líder creado.";
+        cerrarEdicion(formulario, "#titulo-lider", "Nuevo líder", "Crear líder", "Mínimo 8 caracteres");
+        if (editando && !cuerpo.clave) {
+          estadoLider.textContent = visible.hidden
+            ? "Perfil actualizado."
+            : "Perfil actualizado. Copia la clave que quedó arriba.";
+        } else {
+          anotarClave(cuerpo, visible, estadoLider, editando ? "Perfil" : "Líder");
+        }
         await cargarLideres();
       } catch (error) {
         estadoLider.textContent = error.message && error.message !== "guardar"
           ? error.message
-          : "No se pudo crear el líder.";
+          : (editando ? "No se pudo guardar el líder." : "No se pudo crear el líder.");
       }
     });
     document.querySelector("#form-concejal").addEventListener("submit", async (evento) => {
       evento.preventDefault();
       const formulario = evento.currentTarget;
       const estadoConcejal = document.querySelector("#estado-concejal");
+      const visible = document.querySelector("#clave-visible-concejal");
       const datos = Object.fromEntries(new FormData(formulario));
-      estadoConcejal.textContent = "Guardando concejal…";
+      const editando = Boolean(formulario.dataset.id);
+      if (!editando && !String(datos.clave || "").trim()) datos.generar = true;
+      if (editando && !String(datos.clave || "").trim()) delete datos.clave;
+      estadoConcejal.textContent = editando ? "Guardando cambios…" : "Guardando concejal…";
       try {
-        const respuesta = await fetch("/api/concejales", {
-          method: "POST",
+        const respuesta = await fetch(editando ? "/api/concejales/" + encodeURIComponent(formulario.dataset.id) : "/api/concejales", {
+          method: editando ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(datos),
         });
@@ -680,14 +864,30 @@
           return;
         }
         if (!respuesta.ok) throw new Error(cuerpo.error || "guardar");
-        formulario.reset();
-        estadoConcejal.textContent = "Concejal creado.";
+        cerrarEdicion(formulario, "#titulo-concejal", "Nuevo concejal", "Crear concejal", "Mínimo 8 caracteres");
+        if (editando && !cuerpo.clave) {
+          estadoConcejal.textContent = visible.hidden
+            ? "Perfil actualizado."
+            : "Perfil actualizado. Copia la clave que quedó arriba.";
+        } else {
+          anotarClave(cuerpo, visible, estadoConcejal, editando ? "Perfil" : "Concejal");
+        }
         await cargarConcejales();
       } catch (error) {
         estadoConcejal.textContent = error.message && error.message !== "guardar"
           ? error.message
-          : "No se pudo crear el concejal.";
+          : (editando ? "No se pudo guardar el concejal." : "No se pudo crear el concejal.");
       }
+    });
+    document.querySelector("#form-concejal .cancelar-edicion").addEventListener("click", () => {
+      cerrarEdicion(document.querySelector("#form-concejal"), "#titulo-concejal", "Nuevo concejal", "Crear concejal", "Mínimo 8 caracteres");
+      document.querySelector("#estado-concejal").textContent = "";
+      document.querySelector("#clave-visible-concejal").hidden = true;
+    });
+    document.querySelector("#form-lider .cancelar-edicion").addEventListener("click", () => {
+      cerrarEdicion(document.querySelector("#form-lider"), "#titulo-lider", "Nuevo líder", "Crear líder", "Mínimo 8 caracteres");
+      document.querySelector("#estado-lider").textContent = "";
+      document.querySelector("#clave-visible-lider").hidden = true;
     });
     document.querySelector("#actualizar").addEventListener("click", cargar);
     document.querySelector("#salir").addEventListener("click", async () => {
